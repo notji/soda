@@ -311,7 +311,7 @@ static int proxy_run(const struct config *cfg) {
     struct sockaddr_in6 addr6 = {0};
     addr6.sin6_family = AF_INET6;
     addr6.sin6_port   = htons(BIND_PORT);
-    addr6.sin6_addr   = in6addr_any;
+    addr6.sin6_addr   = in6addr_loopback;
     if (bind(sock6, (struct sockaddr *)&addr6, sizeof(addr6)) == SOCKET_ERROR) {
         printf("IPv6 bind failed\n");
         closesocket(sock6);
