@@ -299,42 +299,34 @@ static int proxy_run(const struct config *cfg) {
     s_shutdown_event = WSACreateEvent();
     WSAEVENT events[] = { event6, event4, s_shutdown_event };
 
-    SOCKET sock6 = socket(AF_INET6, SOCK_DGRAM, 0);
-    if (sock6 == INVALID_SOCKET) {
-        printf("IPv6 socket failed\n");
-        WSACloseEvent(event6);
-        WSACloseEvent(event4);
-        WSACloseEvent(s_shutdown_event);
-        return 1;
-    }
-
-    struct sockaddr_in6 addr6 = {0};
-    addr6.sin6_family = AF_INET6;
-    addr6.sin6_port   = htons(BIND_PORT);
-    addr6.sin6_addr   = in6addr_loopback;
-    if (bind(sock6, (struct sockaddr *)&addr6, sizeof(addr6)) == SOCKET_ERROR) {
-        printf("IPv6 bind failed\n");
-        closesocket(sock6);
-        WSACloseEvent(event6);
-        WSACloseEvent(event4);
-        WSACloseEvent(s_shutdown_event);
-        return 1;
-    }
-    WSAEventSelect(sock6, event6, FD_READ);
-    log_v(cfg->verbose, "Listening on [::1]:%u\n", BIND_PORT);
-
     SOCKET sock4 = socket(AF_INET, SOCK_DGRAM, 0);
     struct sockaddr_in addr4 = {0};
     addr4.sin_family      = AF_INET;
     addr4.sin_port        = htons(BIND_PORT);
     addr4.sin_addr.s_addr = inet_addr(BIND_IP);
     if (bind(sock4, (struct sockaddr *)&addr4, sizeof(addr4)) == SOCKET_ERROR) {
-        printf("IPv4 bind on %s:%u failed (non-fatal)\n", BIND_IP, BIND_PORT);
+        printf("IPv4 bind on %s:%u failed\n", BIND_IP, BIND_PORT);
         closesocket(sock4);
-        sock4 = INVALID_SOCKET;
+        WSACloseEvent(event6);
+        WSACloseEvent(event4);
+        WSACloseEvent(s_shutdown_event);
+        return 1;
+    }
+    WSAEventSelect(sock4, event4, FD_READ);
+    log_v(cfg->verbose, "Listening on %s:%u\n", BIND_IP, BIND_PORT);
+
+    SOCKET sock6 = socket(AF_INET6, SOCK_DGRAM, 0);
+    struct sockaddr_in6 addr6 = {0};
+    addr6.sin6_family = AF_INET6;
+    addr6.sin6_port   = htons(BIND_PORT);
+    addr6.sin6_addr   = in6addr_loopback;
+    if (bind(sock6, (struct sockaddr *)&addr6, sizeof(addr6)) == SOCKET_ERROR) {
+        printf("IPv6 bind on [::1]:%u failed (non-fatal)\n", BIND_PORT);
+        closesocket(sock6);
+        sock6 = INVALID_SOCKET;
     } else {
-        WSAEventSelect(sock4, event4, FD_READ);
-        log_v(cfg->verbose, "Listening on %s:%u\n", BIND_IP, BIND_PORT);
+        WSAEventSelect(sock6, event6, FD_READ);
+        log_v(cfg->verbose, "Listening on [::1]:%u\n", BIND_PORT);
     }
 
     uint8_t buf[BUF_SIZE];
@@ -342,14 +334,14 @@ static int proxy_run(const struct config *cfg) {
         DWORD idx = WaitForMultipleObjects(3, events, FALSE, INFINITE);
         if (idx == WAIT_FAILED) break;
 
-        if (idx == WAIT_OBJECT_0) {
+        if (idx == WAIT_OBJECT_0 && sock6 != INVALID_SOCKET) {
             WSAResetEvent(event6);
             struct sockaddr_in6 client;
             int client_len = sizeof(client);
             int len = recvfrom(sock6, (char *)buf, BUF_SIZE, 0,
                                (struct sockaddr *)&client, &client_len);
             proxy_handle_packet(sock6, buf, len, (struct sockaddr *)&client, client_len, cfg);
-        } else if (idx == WAIT_OBJECT_0 + 1 && sock4 != INVALID_SOCKET) {
+        } else if (idx == WAIT_OBJECT_0 + 1) {
             WSAResetEvent(event4);
             struct sockaddr_in client;
             int client_len = sizeof(client);
@@ -364,8 +356,8 @@ static int proxy_run(const struct config *cfg) {
     WSACloseEvent(event6);
     WSACloseEvent(event4);
     WSACloseEvent(s_shutdown_event);
-    closesocket(sock6);
-    if (sock4 != INVALID_SOCKET) closesocket(sock4);
+    closesocket(sock4);
+    if (sock6 != INVALID_SOCKET) closesocket(sock6);
     return 0;
 }
 
