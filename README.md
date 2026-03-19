@@ -87,7 +87,7 @@ Soda binds on `127.0.0.1` and `::1` but only resolves domains matching configure
 
 On startup, soda creates one NRPT registry key per TLD (e.g. `soda-test`, `soda-local`) that tells Windows to route DNS queries for that TLD to `127.0.0.1`, then signals the DNS Client service to reload. Soda binds UDP port 53 on both IPv4 (`127.0.0.1`) and IPv6 (`::1`) and waits for queries.
 
-When a query arrives, soda checks if the domain matches any configured TLD. Matches get an A record (`127.0.0.1`) or AAAA record (`::1`). Everything else gets NXDOMAIN.
+When a query arrives, soda checks if the domain matches any configured TLD. Matches get an A record (`127.0.0.1`) or AAAA record (`::1`), or an empty answer for other record types. Everything else gets NXDOMAIN.
 
 A network change listener monitors for interface changes (e.g. switching Wi-Fi networks, VPN connect/disconnect) that can cause Windows to drop NRPT rules, and reapplies any that disappeared.
 

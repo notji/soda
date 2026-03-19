@@ -38,6 +38,8 @@
 #define RESOLVE_IP4 "127.0.0.1"
 #define RESOLVE_IP6 "::1"
 #define BUF_SIZE    512
+#define RCODE_NOERROR  0
+#define RCODE_NXDOMAIN 3
 #define MAX_TLDS    16
 #define MAX_TLD_LEN 64
 #define NRPT_DIR    "SYSTEM\\CurrentControlSet\\Services\\DnsCache\\Parameters\\DnsPolicyConfig\\"
@@ -124,9 +126,9 @@ static void put_u16(uint8_t *p, uint16_t v) { v = htons(v); memcpy(p, &v, 2); }
 static void put_u32(uint8_t *p, uint32_t v) { v = htonl(v); memcpy(p, &v, 4); }
 
 // Builds a DNS response into `out`. Returns response length, or 0 on error.
-// rdata=NULL produces NXDOMAIN; otherwise appends a single answer record.
+// rdata=NULL produces an empty answer with `rcode`; otherwise appends a single answer record.
 static int dns_build_response(const uint8_t *query, int query_len,
-                              const struct dns_question *q,
+                              const struct dns_question *q, uint16_t rcode,
                               const uint8_t *rdata, uint16_t rdlen,
                               uint8_t *out, int out_size) {
     if (query_len > out_size) return 0;
@@ -136,7 +138,7 @@ static int dns_build_response(const uint8_t *query, int query_len,
     hdr->arcount = 0;
 
     if (!rdata) {
-        hdr->flags   = htons(0x8000 | 0x0400 | 0x0003);  // QR=1, AA=1, RCODE=NXDOMAIN
+        hdr->flags   = htons(0x8000 | 0x0400 | rcode);  // QR=1, AA=1
         hdr->ancount = 0;
         return query_len;
     }
@@ -271,8 +273,10 @@ static void proxy_handle_packet(SOCKET sock, uint8_t *buf, int len,
 
     const uint8_t *rdata = NULL;
     uint16_t rdlen = 0;
+    uint16_t rcode = RCODE_NXDOMAIN;
 
     if (q.qclass == 1 && dns_match_tlds(q.name, cfg->tlds, cfg->tld_count)) {
+        rcode = RCODE_NOERROR;
         if (q.qtype == 1) {
             log_v(cfg->verbose, "%s (A)\n", RESOLVE_IP4);
             rdata = cfg->rdata4; rdlen = 4;
@@ -280,14 +284,14 @@ static void proxy_handle_packet(SOCKET sock, uint8_t *buf, int len,
             log_v(cfg->verbose, "%s (AAAA)\n", RESOLVE_IP6);
             rdata = cfg->rdata6; rdlen = 16;
         } else {
-            log_v(cfg->verbose, "NXDOMAIN\n");
+            log_v(cfg->verbose, "no data\n");
         }
     } else {
         log_v(cfg->verbose, "NXDOMAIN\n");
     }
 
     uint8_t response[BUF_SIZE];
-    int resp_len = dns_build_response(buf, len, &q, rdata, rdlen, response, BUF_SIZE);
+    int resp_len = dns_build_response(buf, len, &q, rcode, rdata, rdlen, response, BUF_SIZE);
     if (resp_len > 0) {
         sendto(sock, (char *)response, resp_len, 0, client, client_len);
     }
