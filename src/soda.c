@@ -236,12 +236,7 @@ static void WINAPI nrpt_on_interface_change(
 ) {
     if (type == MibInitialNotification) return;
 
-    static volatile LONGLONG last_tick = 0;
-    LONGLONG now  = (LONGLONG)GetTickCount64();
-    LONGLONG prev = last_tick;
-    if (now - prev < 1000) return;
-    if (InterlockedCompareExchange64(&last_tick, now, prev) != prev) return;
-
+    int reapplied = 0;
     for (int i = 0; i < s_cfg.tld_count; i++) {
         char path[256];
         nrpt_key_path(s_cfg.tlds[i], path, sizeof(path));
@@ -252,7 +247,9 @@ static void WINAPI nrpt_on_interface_change(
         }
         log_v(s_cfg.verbose, "Network change, reapplying NRPT for .%s\n", s_cfg.tlds[i]);
         nrpt_apply(s_cfg.tlds[i], s_cfg.verbose);
+        reapplied = 1;
     }
+    if (reapplied) nrpt_reload_dnscache(s_cfg.verbose);
 }
 
 /* ---- DNS proxy ---- */
