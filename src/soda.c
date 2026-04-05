@@ -140,7 +140,7 @@ static int dns_build_response(const uint8_t *query, int query_len,
     if (!rdata) {
         hdr->flags   = htons(0x8000 | 0x0400 | rcode);  // QR=1, AA=1
         hdr->ancount = 0;
-        return query_len;
+        return q->wire_end;
     }
 
     int off = q->wire_end;
