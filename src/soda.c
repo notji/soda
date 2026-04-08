@@ -81,7 +81,8 @@ static struct dns_question dns_parse_question(const uint8_t *buf, int buf_len) {
     if (buf_len < 17) return q;
 
     const struct dns_header *hdr = (const struct dns_header *)buf;
-    if (ntohs(hdr->qdcount) != 1) return q;
+    int is_response = ntohs(hdr->flags) & 0x8000;
+    if (is_response || ntohs(hdr->qdcount) != 1) return q;
 
     int i = 12, p = 0;
     while (i < buf_len && buf[i] != 0) {
