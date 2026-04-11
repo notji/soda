@@ -298,7 +298,6 @@ static void proxy_handle_packet(SOCKET sock, uint8_t *buf, int len,
 static int proxy_run(const struct config *cfg) {
     WSAEVENT event6  = WSACreateEvent();
     WSAEVENT event4  = WSACreateEvent();
-    s_shutdown_event = WSACreateEvent();
     WSAEVENT events[] = { event6, event4, s_shutdown_event };
 
     SOCKET sock4 = socket(AF_INET, SOCK_DGRAM, 0);
@@ -311,7 +310,6 @@ static int proxy_run(const struct config *cfg) {
         closesocket(sock4);
         WSACloseEvent(event6);
         WSACloseEvent(event4);
-        WSACloseEvent(s_shutdown_event);
         return 1;
     }
     WSAEventSelect(sock4, event4, FD_READ);
@@ -357,7 +355,6 @@ static int proxy_run(const struct config *cfg) {
 
     WSACloseEvent(event6);
     WSACloseEvent(event4);
-    WSACloseEvent(s_shutdown_event);
     closesocket(sock4);
     if (sock6 != INVALID_SOCKET) closesocket(sock6);
     return 0;
@@ -446,6 +443,7 @@ int main(int argc, char *argv[]) {
 
     WSADATA wsa;
     if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) { printf("WSAStartup failed\n"); return 1; }
+    s_shutdown_event = WSACreateEvent();
 
     inet_pton(AF_INET, RESOLVE_IP4, s_cfg.rdata4);
     inet_pton(AF_INET6, RESOLVE_IP6, s_cfg.rdata6);
