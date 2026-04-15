@@ -360,6 +360,23 @@ static int proxy_run(const struct config *cfg) {
     return 0;
 }
 
+static void run_with_nrpt_rules(const struct config *cfg) {
+    for (int i = 0; i < cfg->tld_count; i++) {
+        nrpt_apply(cfg->tlds[i], cfg->verbose);
+    }
+    nrpt_reload_dnscache(cfg->verbose);
+    NotifyIpInterfaceChange(AF_UNSPEC, nrpt_on_interface_change, NULL, TRUE, &s_notify_handle);
+
+    proxy_run(cfg);
+
+    log_v(cfg->verbose, "Shutting down\n");
+    CancelMibChangeNotify2(s_notify_handle);
+    for (int i = 0; i < cfg->tld_count; i++) {
+        nrpt_remove(cfg->tlds[i], cfg->verbose);
+    }
+    nrpt_reload_dnscache(cfg->verbose);
+}
+
 /* ---- Windows service ---- */
 
 static SERVICE_STATUS_HANDLE s_svc_handle;
@@ -394,7 +411,7 @@ static VOID WINAPI service_main(DWORD argc, LPTSTR *argv) {
     };
     SetServiceStatus(s_svc_handle, &s_svc_status);
 
-    proxy_run(&s_cfg);
+    run_with_nrpt_rules(&s_cfg);
 
     s_svc_status.dwCurrentState = SERVICE_STOPPED;
     SetServiceStatus(s_svc_handle, &s_svc_status);
@@ -448,11 +465,6 @@ int main(int argc, char *argv[]) {
     inet_pton(AF_INET, RESOLVE_IP4, s_cfg.rdata4);
     inet_pton(AF_INET6, RESOLVE_IP6, s_cfg.rdata6);
 
-    for (int i = 0; i < s_cfg.tld_count; i++) {
-        nrpt_apply(s_cfg.tlds[i], s_cfg.verbose);
-    }
-    nrpt_reload_dnscache(s_cfg.verbose);
-    NotifyIpInterfaceChange(AF_UNSPEC, nrpt_on_interface_change, NULL, TRUE, &s_notify_handle);
     SetConsoleCtrlHandler(on_ctrl_c, TRUE);
 
     if (run_as_service) {
@@ -463,15 +475,9 @@ int main(int argc, char *argv[]) {
         for (int i = 0; i < s_cfg.tld_count; i++)
             log_v(s_cfg.verbose, " .%s", s_cfg.tlds[i]);
         log_v(s_cfg.verbose, "\n");
-        proxy_run(&s_cfg);
+        run_with_nrpt_rules(&s_cfg);
     }
 
-    log_v(s_cfg.verbose, "Shutting down\n");
-    CancelMibChangeNotify2(s_notify_handle);
-    for (int i = 0; i < s_cfg.tld_count; i++) {
-        nrpt_remove(s_cfg.tlds[i], s_cfg.verbose);
-    }
-    nrpt_reload_dnscache(s_cfg.verbose);
     WSACleanup();
     return 0;
 }
