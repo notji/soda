@@ -167,7 +167,7 @@ static void nrpt_key_path(const char *tld, char *out, int out_size) {
     snprintf(out, out_size, NRPT_DIR "%s-%s", SVC_NAME, tld);
 }
 
-static void nrpt_apply(const char *tld, int verbose) {
+static LONG nrpt_apply(const char *tld, int verbose) {
     char path[256];
     nrpt_key_path(tld, path, sizeof(path));
 
@@ -176,27 +176,32 @@ static void nrpt_apply(const char *tld, int verbose) {
         0, NULL, REG_OPTION_VOLATILE, KEY_SET_VALUE, NULL, &key, NULL);
     if (res != ERROR_SUCCESS) {
         printf("Failed to create registry key (error %ld), are you running as admin?\n", res);
-        return;
+        return res;
     }
 
     DWORD version = 2;
-    RegSetValueExA(key, "Version", 0, REG_DWORD, (BYTE *)&version, sizeof(version));
+    res = RegSetValueExA(key, "Version", 0, REG_DWORD, (BYTE *)&version, sizeof(version));
 
     // REG_MULTI_SZ: ".test\0\0" ; leading dot = suffix match in NRPT
     char name[66];
     int len = snprintf(name, sizeof(name) - 1, ".%s", tld);
     name[len + 1] = '\0';
-    RegSetValueExA(key, "Name", 0, REG_MULTI_SZ, (BYTE *)name, len + 2);
+    if (res == ERROR_SUCCESS) res = RegSetValueExA(key, "Name", 0, REG_MULTI_SZ, (BYTE *)name, len + 2);
 
-    RegSetValueExA(key, "GenericDNSServers", 0, REG_SZ,
-                   (BYTE *)BIND_IP, (DWORD)strlen(BIND_IP) + 1);
+    if (res == ERROR_SUCCESS) res = RegSetValueExA(key, "GenericDNSServers", 0, REG_SZ,
+                                                   (BYTE *)BIND_IP, (DWORD)strlen(BIND_IP) + 1);
 
     // ConfigOptions bit 3 (0x8) enables GenericDNSServers
     DWORD options = 0x8;
-    RegSetValueExA(key, "ConfigOptions", 0, REG_DWORD, (BYTE *)&options, sizeof(options));
+    if (res == ERROR_SUCCESS) res = RegSetValueExA(key, "ConfigOptions", 0, REG_DWORD, (BYTE *)&options, sizeof(options));
 
     RegCloseKey(key);
+    if (res != ERROR_SUCCESS) {
+        printf("Failed to write NRPT rule for .%s (error %ld)\n", tld, res);
+        return res;
+    }
     log_v(verbose, "Added NRPT rule: .%s -> %s\n", tld, RESOLVE_IP4);
+    return ERROR_SUCCESS;
 }
 
 static void nrpt_remove(const char *tld, int verbose) {
@@ -295,7 +300,7 @@ static void proxy_handle_packet(SOCKET sock, uint8_t *buf, int len,
     }
 }
 
-static int proxy_run(const struct config *cfg) {
+static DWORD proxy_run(const struct config *cfg) {
     WSAEVENT event6  = WSACreateEvent();
     WSAEVENT event4  = WSACreateEvent();
     WSAEVENT events[] = { event6, event4, s_shutdown_event };
@@ -306,11 +311,12 @@ static int proxy_run(const struct config *cfg) {
     addr4.sin_port        = htons(BIND_PORT);
     addr4.sin_addr.s_addr = inet_addr(BIND_IP);
     if (bind(sock4, (struct sockaddr *)&addr4, sizeof(addr4)) == SOCKET_ERROR) {
-        printf("IPv4 bind on %s:%u failed\n", BIND_IP, BIND_PORT);
+        DWORD error = WSAGetLastError();
+        printf("IPv4 bind on %s:%u failed (error %lu)\n", BIND_IP, BIND_PORT, error);
         closesocket(sock4);
         WSACloseEvent(event6);
         WSACloseEvent(event4);
-        return 1;
+        return error;
     }
     WSAEventSelect(sock4, event4, FD_READ);
     log_v(cfg->verbose, "Listening on %s:%u\n", BIND_IP, BIND_PORT);
@@ -329,10 +335,11 @@ static int proxy_run(const struct config *cfg) {
         log_v(cfg->verbose, "Listening on [::1]:%u\n", BIND_PORT);
     }
 
+    DWORD error = NO_ERROR;
     uint8_t buf[BUF_SIZE];
     for (;;) {
         DWORD idx = WaitForMultipleObjects(3, events, FALSE, INFINITE);
-        if (idx == WAIT_FAILED) break;
+        if (idx == WAIT_FAILED) { error = GetLastError(); break; }
 
         if (idx == WAIT_OBJECT_0 && sock6 != INVALID_SOCKET) {
             WSAResetEvent(event6);
@@ -357,17 +364,18 @@ static int proxy_run(const struct config *cfg) {
     WSACloseEvent(event4);
     closesocket(sock4);
     if (sock6 != INVALID_SOCKET) closesocket(sock6);
-    return 0;
+    return error;
 }
 
-static void run_with_nrpt_rules(const struct config *cfg) {
-    for (int i = 0; i < cfg->tld_count; i++) {
-        nrpt_apply(cfg->tlds[i], cfg->verbose);
+static DWORD run_with_nrpt_rules(const struct config *cfg) {
+    DWORD error = NO_ERROR;
+    for (int i = 0; i < cfg->tld_count && error == NO_ERROR; i++) {
+        error = nrpt_apply(cfg->tlds[i], cfg->verbose);
     }
     nrpt_reload_dnscache(cfg->verbose);
     NotifyIpInterfaceChange(AF_UNSPEC, nrpt_on_interface_change, NULL, TRUE, &s_notify_handle);
 
-    proxy_run(cfg);
+    if (error == NO_ERROR) error = proxy_run(cfg);
 
     log_v(cfg->verbose, "Shutting down\n");
     CancelMibChangeNotify2(s_notify_handle);
@@ -375,6 +383,7 @@ static void run_with_nrpt_rules(const struct config *cfg) {
         nrpt_remove(cfg->tlds[i], cfg->verbose);
     }
     nrpt_reload_dnscache(cfg->verbose);
+    return error;
 }
 
 /* ---- Windows service ---- */
@@ -411,7 +420,7 @@ static VOID WINAPI service_main(DWORD argc, LPTSTR *argv) {
     };
     SetServiceStatus(s_svc_handle, &s_svc_status);
 
-    run_with_nrpt_rules(&s_cfg);
+    s_svc_status.dwWin32ExitCode = run_with_nrpt_rules(&s_cfg);
 
     s_svc_status.dwCurrentState = SERVICE_STOPPED;
     SetServiceStatus(s_svc_handle, &s_svc_status);
@@ -467,17 +476,21 @@ int main(int argc, char *argv[]) {
 
     SetConsoleCtrlHandler(on_ctrl_c, TRUE);
 
+    DWORD error = NO_ERROR;
     if (run_as_service) {
         SERVICE_TABLE_ENTRY table[] = { { (LPSTR)SVC_NAME, service_main }, { NULL, NULL } };
-        StartServiceCtrlDispatcher(table);
+        if (!StartServiceCtrlDispatcher(table)) {
+            error = GetLastError();
+            printf("Failed to start as a service (error %lu)\n", error);
+        }
     } else {
         log_v(s_cfg.verbose, "Starting DNS proxy");
         for (int i = 0; i < s_cfg.tld_count; i++)
             log_v(s_cfg.verbose, " .%s", s_cfg.tlds[i]);
         log_v(s_cfg.verbose, "\n");
-        run_with_nrpt_rules(&s_cfg);
+        error = run_with_nrpt_rules(&s_cfg);
     }
 
     WSACleanup();
-    return 0;
+    return error == NO_ERROR ? 0 : 1;
 }
