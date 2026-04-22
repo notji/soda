@@ -461,6 +461,11 @@ static void print_usage(const char *prog) {
     printf("  -s, --service     Run as Windows service\n");
 }
 
+static int valid_tld(const char *tld) {
+    size_t len = strlen(tld);
+    return len > 0 && len < MAX_TLD_LEN && tld[0] != '.';
+}
+
 int main(int argc, char *argv[]) {
     int run_as_service = 0;
 
@@ -468,6 +473,10 @@ int main(int argc, char *argv[]) {
         if (strcmp(argv[i], "--tld") == 0 || strcmp(argv[i], "-t") == 0) {
             if (i + 1 >= argc) { printf("--tld requires a value\n"); return 1; }
             if (s_cfg.tld_count >= MAX_TLDS) { printf("too many --tld (max %d)\n", MAX_TLDS); return 1; }
+            if (!valid_tld(argv[i + 1])) {
+                printf("invalid --tld \"%s\" (1-%d characters, no leading dot)\n", argv[i + 1], MAX_TLD_LEN - 1);
+                return 1;
+            }
             strncpy(s_cfg.tlds[s_cfg.tld_count], argv[++i], MAX_TLD_LEN - 1);
             s_cfg.tlds[s_cfg.tld_count][MAX_TLD_LEN - 1] = '\0';
             s_cfg.tld_count++;
