@@ -428,9 +428,12 @@ static VOID WINAPI service_main(DWORD argc, LPTSTR *argv) {
 
 /* ---- Main ---- */
 
-static BOOL WINAPI on_ctrl_c(DWORD type) {
-    if (type == CTRL_C_EVENT || type == CTRL_BREAK_EVENT) { proxy_stop(); return TRUE; }
-    return FALSE;
+static HANDLE s_cleanup_done_event;
+
+static BOOL WINAPI on_console_exit(DWORD type) {
+    proxy_stop();
+    WaitForSingleObject(s_cleanup_done_event, INFINITE);
+    return TRUE;
 }
 
 static void print_usage(const char *prog) {
@@ -474,8 +477,6 @@ int main(int argc, char *argv[]) {
     inet_pton(AF_INET, RESOLVE_IP4, s_cfg.rdata4);
     inet_pton(AF_INET6, RESOLVE_IP6, s_cfg.rdata6);
 
-    SetConsoleCtrlHandler(on_ctrl_c, TRUE);
-
     DWORD error = NO_ERROR;
     if (run_as_service) {
         SERVICE_TABLE_ENTRY table[] = { { (LPSTR)SVC_NAME, service_main }, { NULL, NULL } };
@@ -484,11 +485,14 @@ int main(int argc, char *argv[]) {
             printf("Failed to start as a service (error %lu)\n", error);
         }
     } else {
+        s_cleanup_done_event = CreateEventA(NULL, TRUE, FALSE, NULL);
+        SetConsoleCtrlHandler(on_console_exit, TRUE);
         log_v(s_cfg.verbose, "Starting DNS proxy");
         for (int i = 0; i < s_cfg.tld_count; i++)
             log_v(s_cfg.verbose, " .%s", s_cfg.tlds[i]);
         log_v(s_cfg.verbose, "\n");
         error = run_with_nrpt_rules(&s_cfg);
+        SetEvent(s_cleanup_done_event);
     }
 
     WSACleanup();

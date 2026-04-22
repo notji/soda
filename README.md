@@ -91,4 +91,4 @@ When a query arrives, soda checks if the domain matches any configured TLD. Matc
 
 A network change listener monitors for interface changes (e.g. switching Wi-Fi networks, VPN connect/disconnect) that can cause Windows to drop NRPT rules, and reapplies any that disappeared.
 
-On shutdown (Ctrl+C or service stop), soda removes all NRPT keys and signals the DNS Client service to reload, leaving the system clean. If cleanup fails, NRPT keys are not persistent and clear after reboot.
+On shutdown (Ctrl+C, closing the console window or service stop), soda removes all NRPT keys and signals the DNS Client service to reload, leaving the system clean. If cleanup fails, NRPT keys are not persistent and clear after reboot.
