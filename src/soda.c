@@ -300,11 +300,12 @@ static void proxy_handle_packet(SOCKET sock, uint8_t *buf, int len,
     }
 }
 
-static DWORD proxy_run(const struct config *cfg) {
-    WSAEVENT event6  = WSACreateEvent();
-    WSAEVENT event4  = WSACreateEvent();
-    WSAEVENT events[] = { event6, event4, s_shutdown_event };
+struct listeners {
+    SOCKET sock4;
+    SOCKET sock6;
+};
 
+static DWORD proxy_open(const struct config *cfg, struct listeners *listeners) {
     SOCKET sock4 = socket(AF_INET, SOCK_DGRAM, 0);
     struct sockaddr_in addr4 = {0};
     addr4.sin_family      = AF_INET;
@@ -314,11 +315,8 @@ static DWORD proxy_run(const struct config *cfg) {
         DWORD error = WSAGetLastError();
         printf("IPv4 bind on %s:%u failed (error %lu)\n", BIND_IP, BIND_PORT, error);
         closesocket(sock4);
-        WSACloseEvent(event6);
-        WSACloseEvent(event4);
         return error;
     }
-    WSAEventSelect(sock4, event4, FD_READ);
     log_v(cfg->verbose, "Listening on %s:%u\n", BIND_IP, BIND_PORT);
 
     SOCKET sock6 = socket(AF_INET6, SOCK_DGRAM, 0);
@@ -331,9 +329,26 @@ static DWORD proxy_run(const struct config *cfg) {
         closesocket(sock6);
         sock6 = INVALID_SOCKET;
     } else {
-        WSAEventSelect(sock6, event6, FD_READ);
         log_v(cfg->verbose, "Listening on [::1]:%u\n", BIND_PORT);
     }
+
+    *listeners = (struct listeners){ .sock4 = sock4, .sock6 = sock6 };
+    return NO_ERROR;
+}
+
+static void proxy_close(const struct listeners *listeners) {
+    closesocket(listeners->sock4);
+    if (listeners->sock6 != INVALID_SOCKET) closesocket(listeners->sock6);
+}
+
+static DWORD proxy_run(const struct config *cfg, const struct listeners *listeners) {
+    SOCKET sock4 = listeners->sock4;
+    SOCKET sock6 = listeners->sock6;
+    WSAEVENT event6  = WSACreateEvent();
+    WSAEVENT event4  = WSACreateEvent();
+    WSAEVENT events[] = { event6, event4, s_shutdown_event };
+    WSAEventSelect(sock4, event4, FD_READ);
+    if (sock6 != INVALID_SOCKET) WSAEventSelect(sock6, event6, FD_READ);
 
     DWORD error = NO_ERROR;
     uint8_t buf[BUF_SIZE];
@@ -362,20 +377,21 @@ static DWORD proxy_run(const struct config *cfg) {
 
     WSACloseEvent(event6);
     WSACloseEvent(event4);
-    closesocket(sock4);
-    if (sock6 != INVALID_SOCKET) closesocket(sock6);
     return error;
 }
 
 static DWORD run_with_nrpt_rules(const struct config *cfg) {
-    DWORD error = NO_ERROR;
+    struct listeners listeners;
+    DWORD error = proxy_open(cfg, &listeners);
+    if (error != NO_ERROR) return error;
+
     for (int i = 0; i < cfg->tld_count && error == NO_ERROR; i++) {
         error = nrpt_apply(cfg->tlds[i], cfg->verbose);
     }
     nrpt_reload_dnscache(cfg->verbose);
     NotifyIpInterfaceChange(AF_UNSPEC, nrpt_on_interface_change, NULL, TRUE, &s_notify_handle);
 
-    if (error == NO_ERROR) error = proxy_run(cfg);
+    if (error == NO_ERROR) error = proxy_run(cfg, &listeners);
 
     log_v(cfg->verbose, "Shutting down\n");
     CancelMibChangeNotify2(s_notify_handle);
@@ -383,6 +399,7 @@ static DWORD run_with_nrpt_rules(const struct config *cfg) {
         nrpt_remove(cfg->tlds[i], cfg->verbose);
     }
     nrpt_reload_dnscache(cfg->verbose);
+    proxy_close(&listeners);
     return error;
 }
 
