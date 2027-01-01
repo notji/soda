@@ -74,6 +74,7 @@ sudo apt install gcc-mingw-w64-x86-64
 
 ```bash
 make          # outputs build/soda.exe
+make test     # runs the tests (needs WSL, as they are a Windows exe)
 make clean
 ```
 
