@@ -459,6 +459,7 @@ static void print_usage(const char *prog) {
     printf("  -t, --tld <tld>   TLD to resolve (default: test, repeatable: max 16)\n");
     printf("  -v, --verbose     Verbose logging\n");
     printf("  -s, --service     Run as Windows service\n");
+    printf("      --version     Print version\n");
 }
 
 static int valid_tld(const char *tld) {
@@ -484,6 +485,9 @@ int main(int argc, char *argv[]) {
             s_cfg.verbose = 1;
         } else if (strcmp(argv[i], "-s") == 0 || strcmp(argv[i], "--service") == 0) {
             run_as_service = 1;
+        } else if (strcmp(argv[i], "--version") == 0) {
+            printf("%s %s\n", SVC_NAME, VERSION);
+            return 0;
         } else {
             printf("Unknown argument: %s\n\n", argv[i]);
             print_usage(argv[0]);

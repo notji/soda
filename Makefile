@@ -1,5 +1,6 @@
 CC = x86_64-w64-mingw32-gcc
-CFLAGS = -Wall -Os -static -s -ffunction-sections -fdata-sections
+VERSION = $(shell git describe --tags --always --dirty)
+CFLAGS = -Wall -Os -static -s -ffunction-sections -fdata-sections -DVERSION='"$(VERSION)"'
 LDFLAGS = -Wl,--gc-sections
 LIBS = -lws2_32 -liphlpapi
 TARGET = build/soda.exe

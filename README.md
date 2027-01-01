@@ -24,6 +24,7 @@ Options:
   -t, --tld <tld>   TLD to resolve (default: test, repeatable: max 16)
   -v, --verbose     Verbose logging
   -s, --service     Run as Windows service
+      --version     Print version
 ```
 
 Requires admin privileges (binds port 53, writes NRPT registry keys).
